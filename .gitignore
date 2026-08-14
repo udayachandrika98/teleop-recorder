@@ -1,14 +1,19 @@
-__pycache__/
-*.py[cod]
-*.egg-info/
+# CMake / build output
 build/
-dist/
-.venv/
-venv/
-.pytest_cache/
-.coverage
-htmlcov/
+cmake-build-*/
+CMakeCache.txt
+CMakeFiles/
+Makefile
+*.o
+*.a
+*.so
+*.dylib
+
+# Recorded episodes
+episodes/
+
+# Editors / OS
 .DS_Store
 .vscode/
 .idea/
-episodes/
+compile_commands.json

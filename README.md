@@ -1,7 +1,8 @@
 <p align="center">
-  <img src="https://img.shields.io/badge/Python-3.10+-blue?logo=python&logoColor=white" alt="Python">
+  <img src="https://img.shields.io/badge/C%2B%2B-17-00599C?logo=cplusplus&logoColor=white" alt="C++17">
+  <img src="https://img.shields.io/badge/build-CMake-064F8C?logo=cmake&logoColor=white" alt="CMake">
   <img src="https://img.shields.io/badge/License-MIT-green" alt="License">
-  <img src="https://img.shields.io/badge/tests-23%20passing-brightgreen" alt="Tests">
+  <img src="https://img.shields.io/badge/tests-32%20passing-brightgreen" alt="Tests">
   <img src="https://img.shields.io/badge/dependencies-zero-lightgrey" alt="Dependencies">
 </p>
 
@@ -18,29 +19,40 @@ where the operator never touched the controls will silently poison a training se
 `teleop-recorder` records episodes from a teleoperation session and **rejects bad takes at
 collection time**, while the operator is still in the chair to redo them.
 
-## Install
+Written in C++17 because that's what robotics runs on — the same reason ROS, most controller
+stacks and every real-time loop live there.
+
+## Build
 
 ```bash
 git clone https://github.com/udayachandrika98/teleop-recorder
 cd teleop-recorder
-pip install -e ".[dev]"
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
 ```
 
-Zero runtime dependencies — the standard library only. `pytest` and `ruff` are dev extras.
+**No dependencies** — C++17 standard library only, including a small hand-written JSON
+parser. Requires CMake 3.16+ and any of GCC, Clang or MSVC.
+
+Run the tests:
+
+```bash
+ctest --test-dir build --output-on-failure
+```
 
 ## Use it
 
 Record a take:
 
 ```bash
-$ teleop-recorder record -o episodes/pick_01.jsonl --task pick-place --name chandrika --duration 4
+$ ./build/teleop-recorder record -o episodes/pick_01.jsonl --task pick-place --name chandrika --duration 4
 recorded 80 frames (3.95s) -> episodes/pick_01.jsonl
 ```
 
 Quality-gate the dataset:
 
 ```bash
-$ teleop-recorder validate episodes/
+$ ./build/teleop-recorder validate episodes/
 PASS  good_1.jsonl  (80 frames)
 PASS  good_2.jsonl  (80 frames)
 PASS  good_3.jsonl  (80 frames)
@@ -56,7 +68,7 @@ pipeline or a CI job.
 Summarise what you've got:
 
 ```bash
-$ teleop-recorder stats episodes/
+$ ./build/teleop-recorder stats episodes/
 episodes      : 4
 total frames  : 320
 total duration: 15.8s
@@ -81,30 +93,42 @@ block — an idle take is sometimes intentional, so that's a human call.
 
 ## Storage format
 
-Episodes are newline-delimited JSON: one header record, then one record per frame. This
-means a long recording streams to disk frame by frame and stays readable even if the
-session is interrupted mid-take.
+Episodes are newline-delimited JSON: one header record, then one record per frame. A long
+recording streams to disk frame by frame and stays readable even if the session is
+interrupted mid-take.
 
 ```jsonl
-{"type": "header", "episode_id": "f7883cdd3117", "task": "pick-place", "operator": "chandrika", "joint_names": ["shoulder", "elbow", "wrist"], "target_hz": 20.0, "notes": ""}
-{"type": "frame", "t": 0.0,  "positions": [0.0, 0.034641, 0.034641], "action": [0.0, 0.034641, 0.034641], "ee_x": 0.64961, "ee_y": 0.015581, "gripper": 0.0}
-{"type": "frame", "t": 0.05, "positions": [0.003138, 0.070744, 0.067606], "action": [0.003138, 0.036103, 0.032965], "ee_x": 0.648317, "ee_y": 0.033497, "gripper": 0.0}
+{"episode_id": "742d0108424c", "joint_names": ["shoulder", "elbow", "wrist"], "notes": "", "operator": "chandrika", "target_hz": 20, "task": "pick-place", "type": "header"}
+{"action": [0, 0.034641, 0.034641], "ee_x": 0.64961, "ee_y": 0.015581, "gripper": 0, "positions": [0, 0.034641, 0.034641], "t": 0, "type": "frame"}
 ```
 
 ## Design notes
 
-**The arm is deliberately trivial.** It's a 3-link planar model with forward kinematics,
-joint travel limits and velocity limits — no dynamics, no collisions. The interesting part
-of this project is the data pipeline around the arm, not the physics.
+**The JSON layer is hand-written.** The standard library has no JSON support, and pulling in
+a dependency for a format this small would weigh more than the code it replaces.
+[`json.hpp`](include/teleop/json.hpp) is a `std::variant`-based value type with a recursive
+descent parser — about 250 lines including the serialiser.
+
+**NaN and Infinity survive a round trip.** They aren't valid JSON, and most parsers reject
+them. But episodes recorded from faulty hardware *contain* them, and the `finite` gate exists
+precisely to find them — a parser that refuses to load a corrupt episode makes the corruption
+invisible instead of catchable. There's a test pinning this.
+
+**Keys are emitted in sorted order** because the object is a `std::map`. That makes output
+byte-deterministic, which matters when diffing episodes or checksumming a dataset.
+
+**The arm is deliberately trivial.** A 3-link planar model with forward kinematics, joint
+travel limits and velocity limits — no dynamics, no collisions. The interesting part of this
+project is the data pipeline around the arm, not the physics.
 
 **Recording is deterministic.** Time is derived from the target sample rate rather than read
-from a wall clock, so a recording is reproducible and the test suite doesn't need to sleep.
+from a wall clock, so a recording is reproducible and the test suite never sleeps.
 
-**Input is injectable.** An operator is just a `(step, elapsed) -> deltas` callable. Real
-teleoperation input comes from a leader arm, VR controllers or a gamepad; two scripted
+**Input is injectable.** An operator is a `std::function<std::vector<double>(size_t, double)>`.
+Real teleoperation input comes from a leader arm, VR controllers or a gamepad; two scripted
 operators (`sine`, `idle`) ship with the project so it runs headless anywhere, including CI.
 
-**Limits are enforced at the arm, not the recorder.** `Arm.apply()` clamps to velocity limits
+**Limits are enforced at the arm, not the recorder.** `Arm::apply()` clamps to velocity limits
 first, then travel limits, so the simulator can never produce an out-of-range state. The
 `joint_limits` gate exists to catch bad data arriving from *elsewhere* — a real robot, or a
 hand-edited file.
@@ -112,21 +136,30 @@ hand-edited file.
 ## Tests
 
 ```bash
-$ pytest -q
-.......................                                                  [100%]
-23 passed in 0.04s
+$ ./build/teleop_tests
+................................
+
+32 passed (32 tests)
 ```
 
-The suite covers kinematics, velocity and travel clamping, JSONL round-tripping, malformed
-input handling, and every quality gate — including the negative cases (NaN injection,
-reversed timestamps, oversized frame gaps).
+Covers the JSON parser (round-tripping, escapes, malformed input, NaN preservation, typed
+accessor errors), kinematics, velocity and travel clamping, JSONL serialisation, and every
+quality gate — including the negative cases: NaN injection, reversed timestamps, oversized
+frame gaps, and mismatched joint counts.
+
+The harness is [`tests/check.hpp`](tests/check.hpp), ~100 lines of self-registering test
+cases. GoogleTest would have been a heavier dependency than the thing being tested.
+
+CI builds on Linux and macOS across GCC and Clang, with `-Wall -Wextra -Wpedantic`.
 
 ## Roadmap
 
 - [ ] Gamepad and leader-arm input sources
 - [ ] Export to LeRobot / HDF5 dataset formats
-- [ ] Episode replay with matplotlib visualisation
+- [ ] Episode replay with a visualiser
 - [ ] Per-operator quality dashboards
+
+> Previously implemented in Python — see the git history if you want the comparison.
 
 ## License
 
