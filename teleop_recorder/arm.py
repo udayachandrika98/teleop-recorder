@@ -76,7 +76,7 @@ class Arm:
             raise ValueError("dt must be positive")
 
         new_positions = []
-        for joint, current, delta in zip(self.joints, self.positions, deltas):
+        for joint, current, delta in zip(self.joints, self.positions, deltas, strict=True):
             max_step = joint.max_velocity * dt
             step = max(-max_step, min(max_step, delta))
             new_positions.append(joint.clamp(current + step))
@@ -87,7 +87,7 @@ class Arm:
     def end_effector(self) -> tuple[float, float]:
         """Forward kinematics -- (x, y) of the tool tip in metres."""
         x = y = angle = 0.0
-        for position, length in zip(self.positions, self.links):
+        for position, length in zip(self.positions, self.links, strict=True):
             angle += position
             x += length * math.cos(angle)
             y += length * math.sin(angle)

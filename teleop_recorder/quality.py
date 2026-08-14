@@ -159,7 +159,7 @@ def check_joint_limits(episode: Episode, joints: tuple[Joint, ...]) -> list[Issu
                 )
             )
             continue
-        for joint, position in zip(joints, frame.positions):
+        for joint, position in zip(joints, frame.positions, strict=True):
             if not joint.contains(position):
                 issues.append(
                     Issue(

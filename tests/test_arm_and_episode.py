@@ -18,7 +18,7 @@ def test_joint_travel_limit_is_never_exceeded():
     arm = Arm()
     for _ in range(100):
         arm.apply([5.0, 5.0, 5.0], dt=0.5)
-    for joint, position in zip(DEFAULT_JOINTS, arm.positions):
+    for joint, position in zip(DEFAULT_JOINTS, arm.positions, strict=True):
         assert joint.contains(position)
 
 

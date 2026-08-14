@@ -13,6 +13,12 @@ from .quality import validate
 from .recorder import idle_operator, record, sine_operator
 
 
+def _episode_paths(path: str) -> list[Path]:
+    """Accept either a single episode file or a directory of them."""
+    target = Path(path)
+    return sorted(target.glob("*.jsonl")) if target.is_dir() else [target]
+
+
 def cmd_record(args: argparse.Namespace) -> int:
     arm = Arm()
     operator = (
@@ -33,7 +39,7 @@ def cmd_record(args: argparse.Namespace) -> int:
 
 
 def cmd_validate(args: argparse.Namespace) -> int:
-    paths = sorted(Path(args.path).glob("*.jsonl")) if Path(args.path).is_dir() else [Path(args.path)]
+    paths = _episode_paths(args.path)
     if not paths:
         print(f"no .jsonl episodes found in {args.path}", file=sys.stderr)
         return 2
@@ -54,7 +60,7 @@ def cmd_validate(args: argparse.Namespace) -> int:
 
 
 def cmd_stats(args: argparse.Namespace) -> int:
-    paths = sorted(Path(args.path).glob("*.jsonl")) if Path(args.path).is_dir() else [Path(args.path)]
+    paths = _episode_paths(args.path)
     if not paths:
         print(f"no .jsonl episodes found in {args.path}", file=sys.stderr)
         return 2
